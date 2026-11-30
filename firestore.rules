@@ -1,0 +1,47 @@
+rules_version = '2';
+// Reglas de seguridad de Firestore para Control de Comidas.
+// Cópialas en: Consola de Firebase → Firestore Database → Reglas → Publicar.
+// El UID de abajo es el del usuario administrador (Consola → Authentication → Usuarios).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null && request.auth.uid == "iMQ7zntn1QeGL9fOxMdAEXiaeae2";
+    }
+
+    // Menú y ajustes: cualquiera los lee; solo el admin los cambia.
+    match /menu/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /ajustes/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    // Fotos del menú (una por día): cualquiera las ve; solo el admin las sube o quita.
+    match /fotos/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Buzón: cualquiera puede ENVIAR (con nombre obligatorio); solo el admin lee, marca y borra.
+    match /sugerencias/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['tipo', 'texto', 'nombre', 'leida', 'fecha'])
+        && request.resource.data.nombre is string
+        && request.resource.data.nombre.trim().size() >= 2
+        && request.resource.data.nombre.size() <= 40
+        && request.resource.data.texto is string
+        && request.resource.data.texto.trim().size() >= 3
+        && request.resource.data.texto.size() <= 800
+        && request.resource.data.tipo in ['Sugerencia', 'Platillo que me gustaría', 'Queja', 'Felicitación']
+        && request.resource.data.leida == false
+        && request.resource.data.fecha == request.time;
+      allow read, update, delete: if isAdmin();
+    }
+
+    // Todo lo demás (clientes, entregas, abonos, plantillas): solo el admin.
+    match /{coleccion}/{id} {
+      allow read, write: if isAdmin();
+    }
+  }
+}
