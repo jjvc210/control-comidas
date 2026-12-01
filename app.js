@@ -32,7 +32,7 @@ const S = {
   store:null, user:null, admin:false, denied:false, loginErr:"", loginBusy:false,
   ajustes:{precio:12, negocio:"Control de Comidas"},
   clientes:{}, entregas:{}, abonos:[], menus:{}, plantillas:{}, sugerencias:[],
-  semana: monday(hoy()), semanaMenu: monday(hoy()),
+  semana: monday(hoy()), semanaMenu: monday(hoy()), dia: hoy(),
   editCliente:null, confirm:null, sugFiltro:"nuevas", sentOk:false, importPreview:null, fotos:{},
 };
 
@@ -76,11 +76,24 @@ function vista(){
   if (h === "admin" && !S.admin) return "admin";
   return vistas().some(x=>x[0]===h) ? h : vistas()[0][0];
 }
+const svg = p => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const ICON = {
+  semana: svg('<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8.5 15l2.5 2.5 4.5-5"/>'),
+  clientes: svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.5 3.3-5.5 6.5-5.5s5.9 2 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c2 .8 3.2 2.6 3.5 5.2"/>'),
+  abonos: svg('<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9.5v5M18 9.5v5"/>'),
+  menu: svg('<path d="M3 12h18a9 9 0 0 1-18 0z"/><path d="M8 3.5c-.8 1 .8 2-.1 3.2M12 2.5c-.8 1 .8 2.2-.1 3.6M16 3.5c-.8 1 .8 2-.1 3.2"/>'),
+  buzon: svg('<path d="M3 13l2.5-8h13L21 13v6a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/>'),
+};
 function renderTabs(){
   const v = vista(), nuevas = S.sugerencias.filter(s=>!s.leida).length;
-  const tabs = vistas().map(([k,l]) => `<a href="#${k}" ${k===v?'aria-current="page"':""}>${esc(l)}${k==="buzon"&&S.admin&&nuevas?`<span class="badge">${nuevas}</span>`:""}</a>`).join("");
+  const badge = k => k==="buzon"&&S.admin&&nuevas?`<span class="badge">${nuevas}</span>`:"";
+  const tabs = vistas().map(([k,l]) => `<a class="vt" href="#${k}" ${k===v?'aria-current="page"':""}>${esc(l)}${badge(k)}</a>`).join("");
   const extra = S.user ? `<button class="topbtn" data-act="logout">Salir</button>` : `<a href="#admin" ${v==="admin"?'aria-current="page"':""}>Administrar</a>`;
   document.getElementById("tabs").innerHTML = tabs + extra;
+  // barra inferior para celular: todas las secciones a la vista, sin deslizar
+  const corto = {semana:"Entregas", clientes:"Clientes", abonos:"Abonos", menu:"Menú", buzon:"Buzón"};
+  document.getElementById("bottomnav").innerHTML = vistas().map(([k]) =>
+    `<a href="#${k}" ${k===v?'aria-current="page"':""}>${ICON[k]}<span>${corto[k]}</span>${badge(k)}</a>`).join("");
   document.getElementById("bizName").textContent = S.ajustes.negocio || "Control de Comidas";
   document.getElementById("who").textContent = S.admin ? "Administración" : "";
 }
@@ -163,12 +176,41 @@ function vSemana(){
       <div class="row"><button data-wk="-1" aria-label="Semana anterior">←</button><b class="num">${corta(wk)} – ${corta(addDays(wk,6))} ${parse(addDays(wk,6)).getFullYear()}</b><button data-wk="1" aria-label="Semana siguiente">→</button>${wk!==monday(t)?`<button class="link" data-wk="0">Ir a hoy</button>`:""}</div>
       <div class="legend"><span><i class="on"></i>Entregado</span><span><i class="cov"></i>Cubierto por saldo</span><span><i class="blk"></i>Sin saldo</span></div>
     </div>
-    ${cs.length ? `<div class="scroll"><table class="grid">
+    ${cs.length ? vSemanaMovil(cs, fechas, menu, cubiertos, totDia) : ""}
+    ${cs.length ? `<div class="scroll desk"><table class="grid">
       <thead><tr><th>Cliente</th>${fechas.map((f,i)=>`<th class="day ${f===t?"today":""}"><b>${DIAS_C[i]} ${parse(f).getDate()}</b>${menu[i]?.plato?`<span class="dish" title="${esc(menu[i].plato)}">${esc(menu[i].plato)}</span>`:""}</th>`).join("")}<th class="r">Estado</th></tr></thead>
       <tbody>${rows}</tbody>
       <tfoot><tr><td style="text-align:left">Total del día</td>${totDia.map(n=>`<td class="num">${n||"–"}</td>`).join("")}<td class="r num">${money(totSem*P)}</td></tr></tfoot>
     </table></div>` : `<div class="empty stack" style="align-items:center">Aún no hay clientes.
         <div class="row" style="justify-content:center"><a href="#clientes">Agregar el primero</a>${botonExcel()}</div></div>`}
+  </div>`;
+}
+
+// Celular: se elige el día con botones (los 7 caben en pantalla) y se marca cliente por cliente
+function vSemanaMovil(cs, fechas, menu, cubiertos, totDia){
+  const P = S.ajustes.precio, t = hoy();
+  const dia = fechas.includes(S.dia) ? S.dia : (fechas.includes(t) ? t : fechas[0]);
+  const i = fechas.indexOf(dia), plato = menu[i];
+  const chips = fechas.map((f,j) => `<button class="daychip ${f===dia?"sel":""} ${f===t?"today":""}" data-dia="${f}" aria-pressed="${f===dia}">
+      <span>${DIAS_C[j]}</span><b class="num">${parse(f).getDate()}</b><small class="num">${totDia[j]||"·"}</small></button>`).join("");
+  const filas = cs.map(c => {
+    const k = cuenta(c);
+    if (c.inicio && dia < c.inicio) return "";
+    const on = marcado(c.id, dia), blocked = !on && c.modalidad === "Pago" && k.saldo < P, cov = !on && cubiertos[c.id]?.has(dia);
+    const estado = c.modalidad==="Pago"
+      ? (k.saldo>0?`<span class="pill saldo num">${money(k.saldo)} · ${k.alcanza} com.</span>`:`<span class="pill cero">Sin saldo</span>`)
+      : (k.deuda>0?`<span class="pill deuda num">Debe ${money(k.deuda)}</span>`:`<span class="pill cero">Al corriente</span>`);
+    return `<div class="mrow">
+      <div class="who"><b>${esc(c.nombre)}</b><div class="row" style="gap:6px"><span class="pill ${c.modalidad==="Pago"?"pago":"credito"}">${esc(c.modalidad)}</span>${estado}</div></div>
+      <button class="mtick ${on?"on":blocked?"blocked":cov?"covered":""}" data-tick="${esc(c.id)}|${dia}" aria-pressed="${on}"
+        aria-label="${esc(`${c.nombre}, ${DIAS[i]}: ${on?"entregado":blocked?"sin saldo":"sin entrega"}`)}">${on?"✓ Entregado":blocked?"Sin saldo":"Marcar"}</button>
+    </div>`;
+  }).join("");
+  return `<div class="mob stack" style="gap:10px">
+    <div class="daychips">${chips}</div>
+    <div class="row between"><b>${DIAS[i]} ${corta(dia)}</b><span class="muted num">${totDia[i]} entregas · ${money(totDia[i]*P)}</span></div>
+    ${plato?.plato?`<div class="muted" style="margin-top:-6px">🍲 ${esc(plato.plato)}</div>`:""}
+    <div class="mlist">${filas || `<div class="empty">Ningún cliente había empezado este día.</div>`}</div>
   </div>`;
 }
 
@@ -190,13 +232,13 @@ function vClientes(){
     </form>` : "";
   const rows = cs.map(c => { const k = cuenta(c); const off = c.activo===false;
     return `<tr style="${off?"opacity:.55":""}">
-      <td><b>${esc(c.nombre)}</b>${c.telefono?`<div class="muted" style="font-size:.8rem">${esc(c.telefono)}</div>`:""}</td>
-      <td><span class="pill ${c.modalidad==="Pago"?"pago":"credito"}">${esc(c.modalidad)}</span></td>
-      <td class="num">${c.inicio?corta(c.inicio):"–"}</td>
-      <td class="r num">${k.comidas}</td>
-      <td class="r num">${money(k.pagado)}</td>
-      <td class="r">${k.saldo>0?`<span class="pill saldo num">${money(k.saldo)}</span>`:k.deuda>0?`<span class="pill deuda num">Debe ${money(k.deuda)}</span>`:`<span class="pill cero">$0</span>`}</td>
-      <td class="r" style="white-space:nowrap">
+      <td class="c-name"><b>${esc(c.nombre)}</b>${c.telefono?`<div class="muted" style="font-size:.8rem">${esc(c.telefono)}</div>`:""}</td>
+      <td class="c-meta"><span class="pill ${c.modalidad==="Pago"?"pago":"credito"}">${esc(c.modalidad)}</span></td>
+      <td class="num c-meta" data-l="Inicio">${c.inicio?corta(c.inicio):"–"}</td>
+      <td class="r num c-meta" data-l="Comidas">${k.comidas}</td>
+      <td class="r num c-meta" data-l="Pagado">${money(k.pagado)}</td>
+      <td class="r c-big">${k.saldo>0?`<span class="pill saldo num">${money(k.saldo)}</span>`:k.deuda>0?`<span class="pill deuda num">Debe ${money(k.deuda)}</span>`:`<span class="pill cero">$0</span>`}</td>
+      <td class="r c-act" style="white-space:nowrap">
         ${S.confirm==="del:"+c.id ? `<span class="confirm">¿Borrar? <button class="danger" data-act="delCliente" data-id="${esc(c.id)}">Sí</button><button data-act="noConfirm">No</button></span>` :
         `<button class="link" data-act="editCliente" data-id="${esc(c.id)}">Editar</button><button class="link" data-act="toggleActivo" data-id="${esc(c.id)}">${off?"Reactivar":"Archivar"}</button>${k.comidas===0?`<button class="link" style="color:var(--chile)" data-act="askDel" data-id="${esc(c.id)}">Borrar</button>`:""}`}
       </td></tr>`; }).join("");
@@ -205,7 +247,7 @@ function vClientes(){
     <div class="row between"><div><h1>Clientes</h1><p class="lede">Una ficha por persona. El saldo y la deuda se calculan solos con las entregas y los abonos.</p></div>
       ${e?"":`<div class="row">${botonExcel()}<button class="primary" data-act="newCliente">+ Nuevo cliente</button></div>`}</div>
     ${form}
-    ${cs.length?`<div class="scroll"><table><thead><tr><th>Cliente</th><th>Modalidad</th><th>Inicio</th><th class="r">Comidas ✓</th><th class="r">Pagado</th><th class="r">Saldo / deuda</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`:`<div class="empty">Agrega tu primer cliente con el botón “Nuevo cliente”.</div>`}
+    ${cs.length?`<div class="scroll resp"><table><thead><tr><th>Cliente</th><th>Modalidad</th><th>Inicio</th><th class="r">Comidas ✓</th><th class="r">Pagado</th><th class="r">Saldo / deuda</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`:`<div class="empty">Agrega tu primer cliente con el botón “Nuevo cliente”.</div>`}
     <form class="panel" id="fAjustes"><h2 style="margin-bottom:10px">Ajustes</h2>
       <div class="formgrid"><label class="f">Nombre del negocio<input id="aNeg" maxlength="40" value="${esc(S.ajustes.negocio||"")}"></label>
       <label class="f">Precio por comida<input id="aPrecio" type="number" min="1" step="0.5" required value="${esc(S.ajustes.precio)}"></label>
@@ -227,9 +269,9 @@ function vAbonos(){
       <label class="f">Importe<input id="abImporte" type="number" min="0.5" step="0.5" required placeholder="0"></label>
       <label class="f">Nota (opcional)<input id="abNota" maxlength="80"></label>
       <button class="primary" type="submit">Registrar abono</button></div></form>`:`<div class="empty">Primero agrega clientes.</div>`}
-    ${list.length?`<div class="scroll"><table><thead><tr><th>Fecha</th><th>Cliente</th><th class="r">Importe</th><th>Nota</th><th></th></tr></thead><tbody>
-      ${list.map(a=>`<tr><td class="num">${corta(a.fecha)} ${parse(a.fecha).getFullYear()}</td><td>${esc(S.clientes[a.clienteId]?.nombre||"(cliente borrado)")}</td><td class="r num">${money(Number(a.importe)||0)}</td><td class="muted">${esc(a.nota||"")}</td>
-      <td class="r">${S.confirm==="ab:"+a.id?`<span class="confirm">¿Borrar? <button class="danger" data-act="delAbono" data-id="${esc(a.id)}">Sí</button><button data-act="noConfirm">No</button></span>`:`<button class="link" style="color:var(--chile)" data-act="askAb" data-id="${esc(a.id)}">Borrar</button>`}</td></tr>`).join("")}
+    ${list.length?`<div class="scroll resp"><table><thead><tr><th>Fecha</th><th>Cliente</th><th class="r">Importe</th><th>Nota</th><th></th></tr></thead><tbody>
+      ${list.map(a=>`<tr><td class="num c-meta">${corta(a.fecha)} ${parse(a.fecha).getFullYear()}</td><td class="c-name"><b>${esc(S.clientes[a.clienteId]?.nombre||"(cliente borrado)")}</b></td><td class="r num c-big">${money(Number(a.importe)||0)}</td><td class="muted c-meta">${esc(a.nota||"")}</td>
+      <td class="r c-act">${S.confirm==="ab:"+a.id?`<span class="confirm">¿Borrar? <button class="danger" data-act="delAbono" data-id="${esc(a.id)}">Sí</button><button data-act="noConfirm">No</button></span>`:`<button class="link" style="color:var(--chile)" data-act="askAb" data-id="${esc(a.id)}">Borrar</button>`}</td></tr>`).join("")}
       </tbody><tfoot><tr><td colspan="2"><b>Total</b></td><td class="r num"><b>${money(total)}</b></td><td colspan="2"></td></tr></tfoot></table></div>`:`<p class="muted">Todavía no hay abonos registrados.</p>`}
   </div>`;
 }
@@ -435,7 +477,8 @@ const fotoId = (wk, i) => `${wk}_${i}`;
 document.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b || b.disabled) return;
   if (b.dataset.tick) { const [cid,f] = b.dataset.tick.split("|"); setEntrega(cid,f); return; }
-  if (b.dataset.wk) { const n = +b.dataset.wk; S.semana = n ? addDays(S.semana, 7*n) : monday(hoy()); render(); return; }
+  if (b.dataset.dia) { S.dia = b.dataset.dia; render(); return; }
+  if (b.dataset.wk) { const n = +b.dataset.wk; S.semana = n ? addDays(S.semana, 7*n) : monday(hoy()); S.dia = n ? S.semana : hoy(); render(); return; }
   if (b.dataset.wkm) { const n = +b.dataset.wkm; S.semanaMenu = n ? addDays(S.semanaMenu, 7*n) : monday(hoy()); subscribeFotos(); render(); return; }
   if (b.dataset.filtro) { S.sugFiltro = b.dataset.filtro; render(); return; }
   if (b.dataset.sug) {
